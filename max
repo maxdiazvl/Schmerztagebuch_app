@@ -1,0 +1,200 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ScatterChart, Scatter, BarChart, Bar } from "recharts";
+import jsPDF from "jspdf";
+
+const bodyParts = [
+  "Kopf","Nacken","Schulter links","Schulter rechts","Brust","Bauch",
+  "Oberer Rücken","Unterer Rücken","Hüfte","Arm links","Arm rechts",
+  "Hand links","Hand rechts","Bein links","Bein rechts","Knie links",
+  "Knie rechts","Fuß links","Fuß rechts"
+];
+
+export default function PainDiaryApp(){
+
+const [pain,setPain]=useState([5]);
+const [entries,setEntries]=useState([]);
+const [weather,setWeather]=useState(null);
+const [selectedParts,setSelectedParts]=useState([]);
+
+useEffect(()=>{
+ const saved=localStorage.getItem("pain_entries");
+ if(saved) setEntries(JSON.parse(saved));
+},[]);
+
+useEffect(()=>{
+ localStorage.setItem("pain_entries",JSON.stringify(entries));
+},[entries]);
+
+useEffect(()=>{
+ async function fetchWeather(){
+  try{
+   const res=await fetch("https://api.open-meteo.com/v1/forecast?latitude=53.55&longitude=9.99&current_weather=true&hourly=pressure_msl,relativehumidity_2m");
+   const data=await res.json();
+
+   setWeather({
+    temperature:data.current_weather?.temperature,
+    windspeed:data.current_weather?.windspeed,
+    pressure:data.hourly?.pressure_msl?.[0],
+    humidity:data.hourly?.relativehumidity_2m?.[0]
+   });
+
+  }catch(e){console.error(e)}
+ }
+ fetchWeather();
+},[]);
+
+const toggleBodyPart=(part)=>{
+ setSelectedParts(prev=>
+  prev.includes(part)?prev.filter(p=>p!==part):[...prev,part]
+ );
+};
+
+const addEntry=()=>{
+ const today=new Date().toISOString().slice(0,10);
+
+ const entry={
+  date:today,
+  pain:pain[0],
+  parts:selectedParts,
+  temperature:weather?.temperature,
+  windspeed:weather?.windspeed,
+  pressure:weather?.pressure,
+  humidity:weather?.humidity
+ };
+
+ const updated=[...entries.filter(e=>e.date!==today),entry];
+ setEntries(updated);
+};
+
+const avgPain=entries.length?(entries.reduce((a,b)=>a+b.pain,0)/entries.length).toFixed(1):"-";
+
+const bodyStats=bodyParts.map(part=>({
+ part,
+ count:entries.filter(e=>e.parts?.includes(part)).length
+}));
+
+const pressureData=entries.map(e=>({pressure:e.pressure,pain:e.pain}));
+
+const generatePDF=()=>{
+ const doc=new jsPDF();
+ doc.text("Schmerztagebuch Bericht",20,20);
+
+ let y=40;
+ entries.forEach(e=>{
+  doc.text(`${e.date} | Schmerz: ${e.pain} | Luftdruck: ${e.pressure}`,20,y);
+  y+=8;
+ });
+
+ doc.save("schmerztagebuch-bericht.pdf");
+};
+
+return(
+<div className="p-6 grid gap-6 max-w-3xl mx-auto">
+
+<Card className="rounded-2xl shadow">
+<CardContent className="p-4 space-y-4">
+
+<h1 className="text-2xl font-bold">Schmerztagebuch</h1>
+
+{weather&&(
+<div className="text-sm space-y-1">
+<div>🌡 Temperatur: {weather.temperature}°C</div>
+<div>💨 Wind: {weather.windspeed} km/h</div>
+<div>📉 Luftdruck: {weather.pressure} hPa</div>
+<div>💧 Luftfeuchtigkeit: {weather.humidity}%</div>
+</div>
+)}
+
+<div className="space-y-3">
+<label className="font-medium">Schmerzstärke</label>
+<Slider min={1} max={10} step={1} value={pain} onValueChange={setPain}/>
+<div>Aktueller Wert: {pain}</div>
+</div>
+
+<div className="space-y-2">
+<label className="font-medium">Körperstellen</label>
+<div className="flex flex-wrap gap-2">
+{bodyParts.map(part=> (
+<Button
+key={part}
+variant={selectedParts.includes(part)?"default":"outline"}
+onClick={()=>toggleBodyPart(part)}>
+{part}
+</Button>
+))}
+</div>
+</div>
+
+<div className="flex flex-wrap gap-2">
+<Button onClick={addEntry}>Eintrag speichern</Button>
+<Button variant="outline" onClick={generatePDF}>PDF Bericht</Button>
+</div>
+
+</CardContent>
+</Card>
+
+<Card className="rounded-2xl shadow">
+<CardContent className="p-4">
+<h2 className="text-xl font-semibold mb-2">Schmerzverlauf</h2>
+<div className="text-sm mb-4">Durchschnitt: {avgPain}</div>
+
+<ResponsiveContainer width="100%" height={260}>
+<LineChart data={entries}>
+<XAxis dataKey="date"/>
+<YAxis domain={[0,10]}/>
+<Tooltip/>
+<Line type="monotone" dataKey="pain"/>
+</LineChart>
+</ResponsiveContainer>
+
+</CardContent>
+</Card>
+
+<Card className="rounded-2xl shadow">
+<CardContent className="p-4">
+<h2 className="text-xl font-semibold mb-4">Luftdruck vs Schmerz</h2>
+
+<ResponsiveContainer width="100%" height={260}>
+<ScatterChart>
+<XAxis dataKey="pressure" name="Luftdruck"/>
+<YAxis dataKey="pain" name="Schmerz"/>
+<Tooltip/>
+<Scatter data={pressureData}/>
+</ScatterChart>
+</ResponsiveContainer>
+
+</CardContent>
+</Card>
+
+<Card className="rounded-2xl shadow">
+<CardContent className="p-4">
+<h2 className="text-xl font-semibold mb-4">Häufigste Schmerzstellen</h2>
+
+<ResponsiveContainer width="100%" height={260}>
+<BarChart data={bodyStats}>
+<XAxis dataKey="part" hide/>
+<YAxis/>
+<Tooltip/>
+<Bar dataKey="count"/>
+</BarChart>
+</ResponsiveContainer>
+
+</CardContent>
+</Card>
+
+<Card className="rounded-2xl shadow">
+<CardContent className="p-4 text-sm space-y-2">
+<h2 className="text-xl font-semibold">iPhone App installieren</h2>
+<p>1. Safari öffnen</p>
+<p>2. Teilen Symbol tippen</p>
+<p>3. "Zum Home Bildschirm" auswählen</p>
+<p>Die App funktioniert danach wie eine normale iPhone App.</p>
+</CardContent>
+</Card>
+
+</div>
+);
+}
